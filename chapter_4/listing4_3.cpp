@@ -1,6 +1,8 @@
+#include <algorithm>
 #include <future>
 #include <mutex>
 #include <print>
+#include <ranges>
 #include <vector>
 
 class ShoppingList {
@@ -15,9 +17,9 @@ class ShoppingList {
       return std::string{"Shopping List:\n(no items)\n"};
     }
     auto result = std::string{"Shopping List:\n"};
-    for (const auto& item : shoppingList_) {
+    std::ranges::for_each(shoppingList_, [&](const auto& item) {
       result += std::format("  • {}\n", item);
-    }
+    });
     return result;
   }
 
@@ -34,7 +36,7 @@ int main() {
   auto sharedList = ShoppingList{};
 
   std::println("Initial list:\n{}", sharedList.getSummary());
-  for (int i = 0; i < threadCount; i++) {
+  for (auto i : std::views::indices(threadCount)) {
     futures.emplace_back(std::async([&sharedList, i] {
       if (i % 2) {
         sharedList.addItem("Apple");
@@ -43,8 +45,7 @@ int main() {
       }
     }));
   }
-  std::for_each(futures.begin(), futures.end(),
-                [](auto& f) { f.wait(); });
+  std::ranges::for_each(futures, [](auto& f) { f.wait(); });
   std::println("Final list:\n{}", sharedList.getSummary());
   return 0;
 }

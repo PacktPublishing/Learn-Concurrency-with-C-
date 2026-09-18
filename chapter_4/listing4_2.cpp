@@ -1,10 +1,15 @@
+#include <algorithm>
 #include <future>
 #include <mutex>
 #include <print>
+#include <ranges>
 #include <vector>
 
 class SharedResource {
  public:
+  explicit SharedResource(int initialValue = 0)
+      : value_{initialValue} {}
+
   auto get() const {
     const auto guard = std::lock_guard(m_);
     return value_;
@@ -32,13 +37,12 @@ int main() {
 
   std::println("Launching {} threads, global resource value: {}",
                threadCount, sharedResource.get());
-  for (int i = 0; i < threadCount; i++) {
+  for (auto i : std::views::indices(threadCount)) {
     futures.emplace_back(std::async(
         [&sharedResource] { sharedResource.increment(); }));
   }
 
-  std::for_each(futures.begin(), futures.end(),
-                [](auto& f) { f.wait(); });
+  std::ranges::for_each(futures, [](auto& f) { f.wait(); });
   std::println("Threads finished, global resource value: {}",
                sharedResource.get());
   return 0;

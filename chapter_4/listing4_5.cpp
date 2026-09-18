@@ -1,7 +1,9 @@
+#include <algorithm>
 #include <chrono>
 #include <future>
 #include <mutex>
 #include <print>
+#include <ranges>
 #include <vector>
 
 class SharedPrinter {
@@ -9,7 +11,7 @@ class SharedPrinter {
   auto printDocument(std::chrono::milliseconds waitFor,
                      unsigned attempts) -> bool {
     auto guard = std::unique_lock(m_, std::defer_lock);
-    for (auto i = 0u; i < attempts; ++i) {
+    for (auto i : std::views::indices(attempts)) {
       auto lockSuccessful = guard.try_lock_for(waitFor);
       if (lockSuccessful) {
         return printDocument(waitFor);
@@ -41,7 +43,7 @@ int main() {
   auto sharedPrinter = SharedPrinter{};
   const auto timeout = std::chrono::milliseconds(200);
 
-  for (int i = 0; i < threadCount; i++) {
+  for (auto i : std::views::indices(threadCount)) {
     futures.emplace_back(std::async([&sharedPrinter, timeout,
                                      attempts = i] {
       auto result = false;
@@ -55,8 +57,7 @@ int main() {
       }
     }));
   }
-  std::for_each(futures.begin(), futures.end(),
-                [](auto& f) { f.wait(); });
+  std::ranges::for_each(futures, [](auto& f) { f.wait(); });
   return 0;
 }
 // Listing 4.5: Recursive locking

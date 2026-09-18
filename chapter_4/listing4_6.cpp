@@ -1,6 +1,7 @@
 #include <chrono>
 #include <mutex>
 #include <print>
+#include <ranges>
 #include <shared_mutex>
 #include <thread>
 #include <vector>
@@ -44,7 +45,7 @@ int main() {
   auto readingThreads = std::vector<std::jthread>{};
   const auto readingThreadsCount = 20;
   readingThreads.reserve(readingThreadsCount);
-  for (auto i = 0; i < readingThreadsCount; ++i) {
+  for (auto i : std::views::indices(readingThreadsCount)) {
     readingThreads.emplace_back(
         [&sharedAccount](std::stop_token stopToken) {
           while (not stopToken.stop_requested()) {

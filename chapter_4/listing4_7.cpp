@@ -1,6 +1,7 @@
 #include <chrono>
 #include <future>
 #include <print>
+#include <ranges>
 #include <shared_mutex>
 #include <thread>
 #include <vector>
@@ -22,6 +23,9 @@ class SharedAccount {
   friend auto transferBetween(SharedAccount& from,
                               SharedAccount& to, int amount)
       -> bool;
+  friend auto transferBetween2(SharedAccount& from,
+                               SharedAccount& to, int amount)
+      -> bool pre(&from != &to) pre(amount >= 0);
 
  private:
   mutable std::shared_mutex m_;
@@ -38,6 +42,17 @@ auto transferBetween(SharedAccount& from, SharedAccount& to,
   } else {
     return false;
   }
+  return true;
+}
+
+auto transferBetween2(SharedAccount& from, SharedAccount& to,
+                      int amount) -> bool {
+  const auto guard = std::scoped_lock(from.m_, to.m_);
+  if (from.balance_ < amount) {
+    return false;
+  }
+  from.balance_ -= amount;
+  to.balance_ += amount;
   return true;
 }
 
@@ -71,7 +86,7 @@ int main() {
   auto readingThreads = std::vector<std::jthread>{};
   const auto readingThreadsCount = 20;
   readingThreads.reserve(readingThreadsCount);
-  for (auto i = 0; i < readingThreadsCount; ++i) {
+  for (auto i : std::views::indices(readingThreadsCount)) {
     readingThreads.emplace_back(
         [&sharedAccount1,
          &sharedAccount2](std::stop_token stopToken) {
