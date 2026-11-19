@@ -1,3 +1,4 @@
+#include <chrono>
 #include <mutex>
 #include <print>
 #include <thread>
@@ -11,7 +12,9 @@ class Monitor {
         : monitor_{monitor}, resourceLock_{monitor_.mutex_} {
       std::println("AccessGuard created");
     }
-    auto operator->() -> Resource* { return &(monitor_.resource_); }
+    auto operator->() -> Resource* {
+      return &(monitor_.resource_);
+    }
     auto operator*() -> Resource& { return monitor_.resource_; }
 
     ~AccessGuard() { std::println("AccessGuard destroyed"); }
@@ -22,7 +25,8 @@ class Monitor {
   };
 
  public:
-  explicit Monitor(Resource&& resource) : resource_(std::forward<Resource>(resource)) {}
+  explicit Monitor(Resource resource)
+      : resource_(std::move(resource)) {}
 
   auto getAccess() -> AccessGuard { return AccessGuard{*this}; }
   auto operator->() -> AccessGuard { return AccessGuard{*this}; }
@@ -46,13 +50,15 @@ int main() {
 
   auto readThread = std::jthread([&monitor = intMonitor] {
     auto monitorValue = *monitor.getAccess();
-    std::println("int resource in another thread: {}", monitorValue);
+    std::println("int resource in another thread: {}",
+                 monitorValue);
   });
 
   auto delayedReadThred = std::jthread([&monitor = intMonitor] {
     std::this_thread::sleep_for(2s);
     auto monitorValue = *monitor.getAccess();
-    std::println("int resource in another thread: {}", monitorValue);
+    std::println("int resource in another thread: {}",
+                 monitorValue);
   });
 }
 // Listing 7.1 Basic Monitor pattern with integer resource
