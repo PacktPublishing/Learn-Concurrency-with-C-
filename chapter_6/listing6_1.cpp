@@ -1,12 +1,13 @@
-#include <queue>
-#include <mutex>
 #include <condition_variable>
-#include <thread>
+#include <mutex>
 #include <print>
+#include <queue>
+#include <thread>
+#include <utility>
 
 template <typename ItemType>
 class ConcurrentQueue {
-public:
+ public:
   auto push(const ItemType& value) -> void {
     {
       const auto lock = std::lock_guard{m_};
@@ -15,16 +16,23 @@ public:
     cv_.notify_one();
   }
 
+  auto push(ItemType&& value) -> void {
+    {
+      const auto lock = std::lock_guard{m_};
+      q_.push(std::move(value));
+    }
+    cv_.notify_one();
+  }
+
   auto pop() -> ItemType {
     auto lock = std::unique_lock{m_};
-    cv_.wait(lock, [this]
-             { return !q_.empty(); });
-    auto item = q_.front();
+    cv_.wait(lock, [this] { return !q_.empty(); });
+    auto item = std::move(q_.front());
     q_.pop();
     return item;
   }
 
-private:
+ private:
   std::queue<ItemType> q_;
   std::mutex m_;
   std::condition_variable cv_;
@@ -54,4 +62,5 @@ int main() {
   auto t2 = std::jthread(consumer);
   return 0;
 }
-// Listing 6.1: Concurrent queue with producer and consumer threads
+// Listing 6.1: Concurrent queue with producer and consumer
+// threads

@@ -1,13 +1,14 @@
-#include <queue>
-#include <mutex>
 #include <condition_variable>
-#include <thread>
-#include <print>
+#include <mutex>
 #include <optional>
+#include <print>
+#include <queue>
+#include <thread>
+#include <utility>
 
 template <typename ItemType>
 class ConcurrentQueue {
-public:
+ public:
   auto push(const ItemType& value) -> bool {
     {
       const auto lock = std::lock_guard{m_};
@@ -20,14 +21,26 @@ public:
     return true;
   }
 
+  auto push(ItemType&& value) -> bool {
+    {
+      const auto lock = std::lock_guard{m_};
+      if (isCancelled_) {
+        return false;
+      }
+      q_.push(std::move(value));
+    }
+    cv_.notify_one();
+    return true;
+  }
+
   auto pop() -> std::optional<ItemType> {
     auto lock = std::unique_lock{m_};
-    cv_.wait(lock, [this]
-             { return not q_.empty() or isCancelled_; });
+    cv_.wait(lock,
+             [this] { return not q_.empty() or isCancelled_; });
     if (q_.empty() and isCancelled_) {
       return std::nullopt;
     }
-    auto item = q_.front();
+    auto item = std::move(q_.front());
     q_.pop();
     return item;
   }
@@ -40,7 +53,7 @@ public:
     cv_.notify_all();
   }
 
-private:
+ private:
   std::queue<ItemType> q_;
   std::mutex m_;
   std::condition_variable cv_;
@@ -64,12 +77,12 @@ int main() {
     }
   };
 
-  auto consumer = [&queue] {
+  auto consumer = [&queue](int consumerId) {
     while (true) {
       auto item = queue.pop();
       if (item.has_value()) {
         std::this_thread::sleep_for(100ms);
-        std::println("Consumed by #1: {}", *item);
+        std::println("Consumed by #{}: {}", consumerId, *item);
       } else {
         std::println("Queue cancelled");
         break;
@@ -78,7 +91,8 @@ int main() {
   };
 
   auto t1 = std::jthread(producer);
-  auto t2 = std::jthread(consumer);
+  auto t2 = std::jthread(consumer, 1);
+  auto t3 = std::jthread(consumer, 2);
   std::this_thread::sleep_for(300ms);
   std::println("Cancelling operations");
   queue.cancel();

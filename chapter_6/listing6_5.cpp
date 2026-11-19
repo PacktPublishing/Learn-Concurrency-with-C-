@@ -1,10 +1,10 @@
-#include <queue>
-#include <mutex>
 #include <condition_variable>
-#include <thread>
-#include <print>
-#include <optional>
 #include <expected>
+#include <mutex>
+#include <print>
+#include <queue>
+#include <thread>
+#include <utility>
 
 using std::chrono_literals::operator""ms;
 
@@ -16,32 +16,32 @@ enum class QueueOperationStatus {
 };
 
 auto toString(QueueOperationStatus status) {
-   switch(status)
-   {
-      case QueueOperationStatus::Success:
-        return "Success";
-      case QueueOperationStatus::Cancelled:
-        return "Cancelled";
-      case QueueOperationStatus::Full:
-        return "Full";
-      case QueueOperationStatus::Empty:
-        return "Empty";
-      default:
-        return "unimplemented";
-   }
+  switch (status) {
+    case QueueOperationStatus::Success:
+      return "Success";
+    case QueueOperationStatus::Cancelled:
+      return "Cancelled";
+    case QueueOperationStatus::Full:
+      return "Full";
+    case QueueOperationStatus::Empty:
+      return "Empty";
+    default:
+      return "unimplemented";
+  }
 }
 
 template <typename ItemType>
 class ConcurrentQueue {
-public:
-  ConcurrentQueue(std::size_t maxSize = 10) : maxSize_{maxSize} {}
+ public:
+  ConcurrentQueue(std::size_t maxSize = 10)
+      : maxSize_{maxSize} {}
 
   auto push(const ItemType& value) -> QueueOperationStatus {
     {
       auto lock = std::unique_lock{m_};
-      queueNotFullSignal_.wait(lock, [this]
-               { return (q_.size() < maxSize_)
-                        or isCancelled_; });
+      queueNotFullSignal_.wait(lock, [this] {
+        return (q_.size() < maxSize_) or isCancelled_;
+      });
       if (isCancelled_) {
         return QueueOperationStatus::Cancelled;
       }
@@ -51,15 +51,30 @@ public:
     return QueueOperationStatus::Success;
   }
 
+  auto push(ItemType&& value) -> QueueOperationStatus {
+    {
+      auto lock = std::unique_lock{m_};
+      queueNotFullSignal_.wait(lock, [this] {
+        return (q_.size() < maxSize_) or isCancelled_;
+      });
+      if (isCancelled_) {
+        return QueueOperationStatus::Cancelled;
+      }
+      q_.push(std::move(value));
+    }
+    queueNotEmptySignal_.notify_one();
+    return QueueOperationStatus::Success;
+  }
+
   auto pop() -> std::expected<ItemType, QueueOperationStatus> {
     auto lock = std::unique_lock{m_};
-    queueNotEmptySignal_.wait(lock, [this]
-             { return (not q_.empty())
-                      or isCancelled_; });
+    queueNotEmptySignal_.wait(lock, [this] {
+      return (not q_.empty()) or isCancelled_;
+    });
     if (q_.empty() and isCancelled_) {
       return std::unexpected(QueueOperationStatus::Cancelled);
     }
-    auto item = q_.front();
+    auto item = std::move(q_.front());
     q_.pop();
     queueNotFullSignal_.notify_one();
     return item;
@@ -67,24 +82,37 @@ public:
 
   auto try_push(const ItemType& value) -> QueueOperationStatus {
     auto lock = std::unique_lock{m_};
-    if (q_.size() >= maxSize_) {
-      return QueueOperationStatus::Full;
-    } else if (isCancelled_) {
+    if (isCancelled_) {
       return QueueOperationStatus::Cancelled;
+    } else if (q_.size() >= maxSize_) {
+      return QueueOperationStatus::Full;
     }
     q_.push(value);
     queueNotEmptySignal_.notify_one();
     return QueueOperationStatus::Success;
   }
 
-  auto try_pop() -> std::expected<ItemType, QueueOperationStatus> {
+  auto try_push(ItemType&& value) -> QueueOperationStatus {
     auto lock = std::unique_lock{m_};
-    if (q_.empty()) {
-      return std::unexpected(QueueOperationStatus::Empty);
-    } else if (isCancelled_) {
-      return std::unexpected(QueueOperationStatus::Cancelled);
+    if (isCancelled_) {
+      return QueueOperationStatus::Cancelled;
+    } else if (q_.size() >= maxSize_) {
+      return QueueOperationStatus::Full;
     }
-    auto item = q_.front();
+    q_.push(std::move(value));
+    queueNotEmptySignal_.notify_one();
+    return QueueOperationStatus::Success;
+  }
+
+  auto try_pop()
+      -> std::expected<ItemType, QueueOperationStatus> {
+    auto lock = std::unique_lock{m_};
+    if (q_.empty() and isCancelled_) {
+      return std::unexpected(QueueOperationStatus::Cancelled);
+    } else if (q_.empty()) {
+      return std::unexpected(QueueOperationStatus::Empty);
+    }
+    auto item = std::move(q_.front());
     q_.pop();
     queueNotFullSignal_.notify_one();
     return item;
@@ -99,7 +127,7 @@ public:
     queueNotFullSignal_.notify_all();
   }
 
-private:
+ private:
   std::queue<ItemType> q_;
   std::mutex m_;
   std::condition_variable queueNotEmptySignal_;
@@ -108,7 +136,8 @@ private:
   std::size_t maxSize_;
 };
 
-using ExpectedPopResult = std::expected<int, QueueOperationStatus>;
+using ExpectedPopResult =
+    std::expected<int, QueueOperationStatus>;
 
 auto printValue(int value) -> ExpectedPopResult {
   std::this_thread::sleep_for(100ms);
@@ -116,9 +145,11 @@ auto printValue(int value) -> ExpectedPopResult {
   return ExpectedPopResult(value);
 }
 
-auto printFailStatus(QueueOperationStatus value) -> ExpectedPopResult {
+auto printFailStatus(QueueOperationStatus value)
+    -> ExpectedPopResult {
   std::this_thread::sleep_for(100ms);
-  std::println("Unable to process, queue status: {}", toString(value));
+  std::println("Unable to process, queue status: {}",
+               toString(value));
   return ExpectedPopResult(std::unexpected(value));
 }
 
@@ -159,25 +190,25 @@ int main() {
   auto consumer = [&queue] {
     while (true) {
       auto item = queue.pop();
-      item.and_then(printValue)
-          .or_else(printFailStatus);
-      if (item.error_or(QueueOperationStatus::Success) 
-          == QueueOperationStatus::Cancelled) {
+      std::ignore =
+          item.and_then(printValue).or_else(printFailStatus);
+      if (item.error_or(QueueOperationStatus::Success) ==
+          QueueOperationStatus::Cancelled) {
         std::println("Consume fail, queue cancelled");
         break;
       }
     }
   };
-  
+
   // consumer giving up after 5 tries
   auto consumer2 = [&queue] {
     auto nrOfRetries = 5;
     while (nrOfRetries > 0) {
       auto item = queue.try_pop();
-      item.and_then(printValue)
-          .or_else(printFailStatus);
-      if (item.error_or(QueueOperationStatus::Success) 
-          != QueueOperationStatus::Success) {
+      std::ignore =
+          item.and_then(printValue).or_else(printFailStatus);
+      if (item.error_or(QueueOperationStatus::Success) !=
+          QueueOperationStatus::Success) {
         std::println("Consume fail, decrementing");
         --nrOfRetries;
       }
@@ -193,4 +224,5 @@ int main() {
   queue.cancel();
   return 0;
 }
-// Listing 6.5: Bounded concurrent queue with descriptive operation statuses
+// Listing 6.5: Bounded concurrent queue with descriptive
+// operation statuses

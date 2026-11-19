@@ -1,23 +1,25 @@
-#include <queue>
-#include <mutex>
 #include <condition_variable>
-#include <thread>
-#include <print>
+#include <mutex>
 #include <optional>
+#include <print>
+#include <queue>
+#include <thread>
+#include <utility>
 
 using std::chrono_literals::operator""ms;
 
 template <typename ItemType>
 class ConcurrentQueue {
-public:
-  ConcurrentQueue(std::size_t maxSize = 10) : maxSize_{maxSize} {}
+ public:
+  explicit ConcurrentQueue(std::size_t maxSize)
+      : maxSize_{maxSize} {}
 
   auto push(const ItemType& value) -> bool {
     {
       auto lock = std::unique_lock{m_};
-      queueNotFullSignal_.wait(lock, [this]
-               { return (q_.size() < maxSize_)
-                        or isCancelled_; });
+      queueNotFullSignal_.wait(lock, [this] {
+        return (q_.size() < maxSize_) or isCancelled_;
+      });
       if (isCancelled_) {
         return false;
       }
@@ -27,15 +29,30 @@ public:
     return true;
   }
 
+  auto push(ItemType&& value) -> bool {
+    {
+      auto lock = std::unique_lock{m_};
+      queueNotFullSignal_.wait(lock, [this] {
+        return (q_.size() < maxSize_) or isCancelled_;
+      });
+      if (isCancelled_) {
+        return false;
+      }
+      q_.push(std::move(value));
+    }
+    queueNotEmptySignal_.notify_one();
+    return true;
+  }
+
   auto pop() -> std::optional<ItemType> {
     auto lock = std::unique_lock{m_};
-    queueNotEmptySignal_.wait(lock, [this]
-             { return (not q_.empty())
-                      or isCancelled_; });
+    queueNotEmptySignal_.wait(lock, [this] {
+      return (not q_.empty()) or isCancelled_;
+    });
     if (q_.empty() and isCancelled_) {
       return std::nullopt;
     }
-    auto item = q_.front();
+    auto item = std::move(q_.front());
     q_.pop();
     queueNotFullSignal_.notify_one();
     return item;
@@ -51,12 +68,22 @@ public:
     return true;
   }
 
+  auto try_push(ItemType&& value) -> bool {
+    auto lock = std::unique_lock{m_};
+    if (q_.size() >= maxSize_ or isCancelled_) {
+      return false;
+    }
+    q_.push(std::move(value));
+    queueNotEmptySignal_.notify_one();
+    return true;
+  }
+
   auto try_pop() -> std::optional<ItemType> {
     auto lock = std::unique_lock{m_};
-    if (q_.empty() or isCancelled_) {
+    if (q_.empty()) {
       return std::nullopt;
     }
-    auto item = q_.front();
+    auto item = std::move(q_.front());
     q_.pop();
     queueNotFullSignal_.notify_one();
     return item;
@@ -71,7 +98,7 @@ public:
     queueNotFullSignal_.notify_all();
   }
 
-private:
+ private:
   std::queue<ItemType> q_;
   std::mutex m_;
   std::condition_variable queueNotEmptySignal_;
@@ -81,7 +108,7 @@ private:
 };
 
 int main() {
-  auto queue = ConcurrentQueue<int>{};
+  auto queue = ConcurrentQueue<int>{10};
   auto producer = [&queue] {
     const auto nrOfItems = 20;
     for (int i = 0; i < nrOfItems; ++i) {
@@ -102,7 +129,7 @@ int main() {
       auto result = queue.try_push(21);
       if (result) {
         std::println("Pushed: 21");
-      } else {  
+      } else {
         std::println("Push failed, retrying...");
         std::this_thread::sleep_for(100ms);
         --nrOfRetries;
@@ -122,7 +149,7 @@ int main() {
       }
     }
   };
-  
+
   // consumer giving up after 5 tries
   auto consumer2 = [&queue] {
     auto nrOfRetries = 5;
@@ -148,4 +175,5 @@ int main() {
   queue.cancel();
   return 0;
 }
-// Listing 6.4: Bounded concurrent queue with non-blocking operations
+// Listing 6.4: Bounded concurrent queue with non-blocking
+// operations
