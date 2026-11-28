@@ -1,7 +1,7 @@
 #include <coroutine>
 #include <optional>
 #include <print>
-#include <thread>
+#include <utility>
 
 struct Task {
   struct promise_type {
@@ -34,6 +34,22 @@ struct Task {
       coroutineHandle_.destroy();
     }
   }
+
+  Task(Task&& other) noexcept
+      : coroutineHandle_(
+            std::exchange(other.coroutineHandle_, nullptr)) {}
+  Task& operator=(Task&& other) noexcept {
+    if (this != &other) {
+      if (coroutineHandle_) {
+        coroutineHandle_.destroy();
+      }
+      coroutineHandle_ =
+          std::exchange(other.coroutineHandle_, nullptr);
+    }
+    return *this;
+  }
+  Task(const Task&) = delete;
+  Task& operator=(const Task&) = delete;
 
   auto resume() {
     if (coroutineHandle_ and not coroutineHandle_.done()) {

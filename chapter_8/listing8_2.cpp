@@ -1,11 +1,6 @@
 #include <functional>
 #include <future>
 #include <print>
-#include <string>
-#include <thread>
-
-using std::chrono_literals::operator""ms;
-using CallbackFunction = std::function<bool(int)>;
 
 auto longRunningNetworkTask(int pId, int stepId) {
   std::println(
@@ -15,56 +10,69 @@ auto longRunningNetworkTask(int pId, int stepId) {
   return pId != 1;
 }
 
-auto connect(int pId, CallbackFunction onFinished) {
+using SuccessCallback = std::function<void(int)>;
+using ErrorCallback = std::function<void()>;
+
+auto connect(int pId, SuccessCallback onSuccess,
+             ErrorCallback onError) {
   const auto stepId = 1;
   if (not longRunningNetworkTask(pId, stepId)) {
-    return false;
+    onError();
+    return;
   };
-  return onFinished(pId + 20);
+  onSuccess(pId + 20);
 }
 
-auto authenticate(int pId, int input,
-                  CallbackFunction onFinished) {
+auto authenticate(int pId, int input, SuccessCallback onSuccess,
+                  ErrorCallback onError) {
   const auto stepId = 2;
   if (not longRunningNetworkTask(pId, stepId)) {
-    return false;
+    onError();
+    return;
   };
-  return onFinished(input + 21);
+  onSuccess(input + 21);
 }
 
-auto processData(int pId, int input,
-                 CallbackFunction onFinished) {
+auto processData(int pId, int input, SuccessCallback onSuccess,
+                 ErrorCallback onError) {
   const auto stepId = 3;
   if (not longRunningNetworkTask(pId, stepId)) {
-    return false;
+    onError();
+    return;
   };
-  return onFinished(input + 22);
+  onSuccess(input + 22);
 }
 
 auto processDataAfterAuthorization(int pId) {
-  auto connectResult = connect(pId, [=](int r1) {
-    auto authResult = authenticate(pId, r1, [=](int r2) {
-      auto processResult = processData(pId, r2, [=](int r3) {
-        std::println("Final result : {}", r3);
-        return true;
+  connect(
+      pId,
+      [=](int r1) {
+        authenticate(
+            pId, r1,
+            [=](int r2) {
+              processData(
+                  pId, r2,
+                  [=](int r3) {
+                    std::println("Final result : {}", r3);
+                  },
+                  [=] {
+                    std::println(
+                        "Error in procedure #{} after "
+                        "processing attempt",
+                        pId);
+                  });
+            },
+            [=] {
+              std::println(
+                  "Error in procedure #{} after auth attempt",
+                  pId);
+            });
+      },
+      [=] {
+        std::println(
+            "Error in procedure #{} after connection attempt",
+            pId);
       });
-      if (not processResult) {
-        std::println("Error in procedure #{} after final action",
-                     pId);
-      };
-      return processResult;
-    });
-    if (not authResult) {
-      std::println("Error in procedure #{} after auth attempt",
-                   pId);
-    };
-    return authResult;
-  });
-  if (not connectResult) {
-    std::println(
-        "Error in procedure #{} after connection attempt", pId);
-  };
-  return connectResult;
 }
 
 int main() {

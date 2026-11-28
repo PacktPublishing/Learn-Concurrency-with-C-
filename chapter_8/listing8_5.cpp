@@ -3,14 +3,8 @@
 #include <optional>
 #include <print>
 #include <type_traits>
+#include <utility>
 #include <vector>
-
-struct my_suspend_always {
-  constexpr bool await_ready() const noexcept { return false; }
-  constexpr void await_suspend(
-      std::coroutine_handle<>) const noexcept {}
-  constexpr void await_resume() const noexcept {}
-};
 
 template <typename T>
 struct Task {
@@ -18,9 +12,11 @@ struct Task {
     std::optional<T> finalValue_;
 
     auto initial_suspend() noexcept {
-      return my_suspend_always{};
+      return std::suspend_always{};
     }
-    auto final_suspend() noexcept { return my_suspend_always{}; }
+    auto final_suspend() noexcept {
+      return std::suspend_always{};
+    }
 
     auto get_return_object() {
       return Task{
@@ -38,12 +34,10 @@ struct Task {
 
   auto await_ready() { return isDone(); }
 
-  // do not actually do this
   auto await_suspend(std::coroutine_handle<> ignored) noexcept {
     while (not isDone()) {
-      coroutineHandle_.resume();
+      coroutineHandle_.resume();  // do not actually do this
     }
-    std::println("suspend exit");
   }
 
   auto await_resume() { return getResult(); }
@@ -54,6 +48,22 @@ struct Task {
       coroutineHandle_.destroy();
     }
   }
+
+  Task(Task&& other) noexcept
+      : coroutineHandle_(
+            std::exchange(other.coroutineHandle_, nullptr)) {}
+  Task& operator=(Task&& other) noexcept {
+    if (this != &other) {
+      if (coroutineHandle_) {
+        coroutineHandle_.destroy();
+      }
+      coroutineHandle_ =
+          std::exchange(other.coroutineHandle_, nullptr);
+    }
+    return *this;
+  }
+  Task(const Task&) = delete;
+  Task& operator=(const Task&) = delete;
 
   auto resume() {
     if (coroutineHandle_ and not coroutineHandle_.done()) {
@@ -113,41 +123,4 @@ int main() {
   std::println("Done, program result: {}",
                driverCoroutine.getResult());
 }
-
-// void support
-
-// struct promise_type {
-//   using ValueType =
-//       std::conditional_t<std::is_void_v<T>, std::monostate,
-//       T>;
-//   std::optional<ValueType> finalValue_;
-
-//   auto initial_suspend() noexcept {
-//     std::println("initial!");
-//     return my_suspend_always{};
-//   }
-//   auto final_suspend() noexcept {
-//     std::println("final!");
-//     return my_suspend_always{};
-//   }
-
-//   auto get_return_object() {
-//     return Task{
-//         std::coroutine_handle<promise_type>::from_promise(
-//             *this)};
-//   }
-
-//   // === NEW: works for both T and void ===
-//   void return_value(T finalValue)
-//     requires(!std::is_void_v<T>)
-//   {
-//     finalValue_.emplace(finalValue);
-//   }
-//   void return_void()
-//     requires(std::is_void_v<T>)
-//   {
-//     finalValue_.emplace(std::monostate{});
-//   }
-
-//   auto unhandled_exception() noexcept { std::terminate(); }
-// };
+// Listing 8.5: A naive awaitable Task<T> coroutine

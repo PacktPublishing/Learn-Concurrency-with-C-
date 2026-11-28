@@ -1,7 +1,10 @@
 #include <algorithm>
 #include <coroutine>
+#include <exception>
+#include <expected>
 #include <optional>
 #include <print>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -11,18 +14,23 @@ struct Task {
     std::optional<T> finalValue_;
     std::coroutine_handle<> continuation_ = nullptr;
 
-    struct FinalAwaiter {
-      auto await_ready() noexcept { return false; }
-      auto await_suspend(
-          std::coroutine_handle<promise_type> h) noexcept {
-        auto cont = h.promise().continuation_;
-        return cont ? cont : std::noop_coroutine();
-      }
-      auto await_resume() noexcept {}
-    };
+    auto initial_suspend() noexcept {
+      return std::suspend_always{};
+    }
 
-    auto initial_suspend() { return std::suspend_always{}; }
-    auto final_suspend() noexcept { return FinalAwaiter{}; }
+    auto final_suspend() noexcept {
+      // symmetric transfer awaiter
+      struct FinalAwaiter {
+        auto await_ready() noexcept { return false; }
+        auto await_suspend(std::coroutine_handle<promise_type>
+                               finishedTaskHandle) noexcept {
+          auto cont = finishedTaskHandle.promise().continuation_;
+          return cont ? cont : std::noop_coroutine();
+        }
+        auto await_resume() noexcept {}
+      };
+      return FinalAwaiter{};
+    }
 
     auto get_return_object() {
       return Task{
@@ -35,19 +43,16 @@ struct Task {
 
   using handle_type = std::coroutine_handle<promise_type>;
 
-  auto await_ready() { return false; }
+  auto await_ready() { return isDone(); }
+
+  // symmetric transfer suspension
   auto await_suspend(
       std::coroutine_handle<> continuation) noexcept {
     coroutineHandle_.promise().continuation_ = continuation;
     return coroutineHandle_;
   }
-  auto await_resume() {
-    auto& p = coroutineHandle_.promise();
-    if (not p.finalValue_.has_value()) {
-      throw std::runtime_error("no value!");
-    }
-    return p.finalValue_.value();
-  }
+
+  auto await_resume() { return getResult(); }
 
   explicit Task(handle_type h) : coroutineHandle_(h) {}
   ~Task() {
@@ -97,70 +102,79 @@ struct Task {
   handle_type coroutineHandle_{nullptr};
 };
 
+enum class ProcedureError {
+  ConnectionFailed = 0,
+  InvalidCredentials,
+  InvalidData,
+};
+
+using StageResult = std::expected<int, ProcedureError>;
+
 auto longRunningNetworkTask(int pId, int stepId) -> Task<bool> {
   std::println(
       "Long-running network task called, procedure: #{}, step: "
       "#{}",
       pId, stepId);
-  co_return pId != 1;
+  co_return pId != stepId;
 }
 
-auto connect(int pId) -> Task<int> {
+auto connect(int pId) -> Task<StageResult> {
   const auto stepId = 1;
   std::println("connect part 1, pId: {}", pId);
   auto opResult = co_await longRunningNetworkTask(pId, stepId);
   std::println("connect part 2, pId: {}", pId);
   if (not opResult) {
-    co_return -1;
+    co_return std::unexpected(ProcedureError::ConnectionFailed);
   }
   co_return pId + 20;
 }
 
-auto authenticate(int pId, int input) -> Task<int> {
+auto authenticate(int pId, int input) -> Task<StageResult> {
   const auto stepId = 2;
   std::println("authenticate part 1, pId: {}", pId);
   auto opResult = co_await longRunningNetworkTask(pId, stepId);
   std::println("authenticate part 2, pId: {}", pId);
   if (not opResult) {
-    co_return -1;
+    co_return std::unexpected(
+        ProcedureError::InvalidCredentials);
   }
   co_return input + 21;
 }
 
-auto processData(int pId, int input) -> Task<int> {
+auto processData(int pId, int input) -> Task<StageResult> {
   const auto stepId = 3;
   std::println("processData part 1, pId: {}", pId);
   auto opResult = co_await longRunningNetworkTask(pId, stepId);
   std::println("processData part 2, pId: {}", pId);
   if (not opResult) {
-    co_return -1;
+    co_return std::unexpected(ProcedureError::InvalidData);
   }
   co_return input + 22;
 }
 
 auto processDataAfterAuthorization(int pId) -> Task<bool> {
   auto connectResult = co_await connect(pId);
-  if (connectResult == -1) {
+  if (not connectResult) {
     std::println(
         "Error in procedure #{} after connection attempt", pId);
     co_return false;
   }
 
-  auto authResult = co_await authenticate(pId, connectResult);
-  if (authResult == -1) {
+  auto authResult = co_await authenticate(pId, *connectResult);
+  if (not authResult) {
     std::println("Error in procedure #{} after auth attempt",
                  pId);
     co_return false;
   }
 
-  auto processResult = co_await processData(pId, authResult);
-  if (processResult == -1) {
+  auto processResult = co_await processData(pId, *authResult);
+  if (not processResult) {
     std::println(
         "Error in procedure #{} after processing attempt", pId);
     co_return false;
   }
 
-  std::println("Final result : {}", processResult);
+  std::println("Final result : {}", *processResult);
   co_return true;
 }
 
@@ -186,3 +200,4 @@ int main() {
                std::ranges::all_of(
                    res, [](const auto& el) { return el; }));
 }
+// Listing 8.8: Full procedure with symmetric-transfer Task<T>

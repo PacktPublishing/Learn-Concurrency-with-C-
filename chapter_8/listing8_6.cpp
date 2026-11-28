@@ -1,9 +1,7 @@
-#include <algorithm>
 #include <coroutine>
 #include <optional>
 #include <print>
 #include <utility>
-#include <vector>
 
 template <typename T>
 struct Task {
@@ -14,19 +12,18 @@ struct Task {
     auto initial_suspend() noexcept {
       return std::suspend_always{};
     }
-
     auto final_suspend() noexcept {
-      // symmetric transfer awaiter
       struct FinalAwaiter {
-        auto await_ready() noexcept { return false; }
-        auto await_suspend(std::coroutine_handle<promise_type>
-                               finishedTaskHandle) noexcept {
+        bool await_ready() noexcept { return false; }
+        void await_suspend(std::coroutine_handle<promise_type>
+                               finishedTask) noexcept {
           auto continuation =
-              finishedTaskHandle.promise().continuation_;
-          return continuation ? continuation
-                              : std::noop_coroutine();
+              finishedTask.promise().continuation_;
+          if (continuation) {
+            continuation.resume();
+          }
         }
-        auto await_resume() noexcept {}
+        void await_resume() noexcept {}
       };
       return FinalAwaiter{};
     }
@@ -36,20 +33,21 @@ struct Task {
           std::coroutine_handle<promise_type>::from_promise(
               *this)};
     }
-    auto return_value(T v) { finalValue_.emplace(std::move(v)); }
-    auto unhandled_exception() { std::terminate(); }
-  };
+
+    auto return_value(T finalValue) noexcept {
+      finalValue_.emplace(finalValue);
+    }
+    auto unhandled_exception() noexcept { std::terminate(); }
+  };  // end of promise_type
 
   using handle_type = std::coroutine_handle<promise_type>;
 
   auto await_ready() { return isDone(); }
 
-  // symmetric transfer suspension
   auto await_suspend(
       std::coroutine_handle<> continuation) noexcept {
     coroutineHandle_.promise().continuation_ = continuation;
-    return coroutineHandle_.done() ? continuation
-                                   : coroutineHandle_;
+    coroutineHandle_.resume();
   }
 
   auto await_resume() { return getResult(); }
@@ -60,6 +58,22 @@ struct Task {
       coroutineHandle_.destroy();
     }
   }
+
+  Task(Task&& other) noexcept
+      : coroutineHandle_(
+            std::exchange(other.coroutineHandle_, nullptr)) {}
+  Task& operator=(Task&& other) noexcept {
+    if (this != &other) {
+      if (coroutineHandle_) {
+        coroutineHandle_.destroy();
+      }
+      coroutineHandle_ =
+          std::exchange(other.coroutineHandle_, nullptr);
+    }
+    return *this;
+  }
+  Task(const Task&) = delete;
+  Task& operator=(const Task&) = delete;
 
   auto resume() {
     if (coroutineHandle_ and not coroutineHandle_.done()) {
@@ -101,7 +115,9 @@ auto connect(int pId) -> Task<bool> {
 auto driver() -> Task<bool> {
   const auto pId = 1;
   auto result = co_await connect(pId);
-  std::println("Done, successful: {}", result);
+  std::println("Done 1, successful: {}", result);
+  result = co_await connect(pId);
+  std::println("Done 2, successful: {}", result);
   co_return true;
 }
 
@@ -112,6 +128,8 @@ int main() {
 
   std::println("Resume top-level coroutine");
   driverCoroutine.resume();
+  auto res = driverCoroutine.getResult();
   std::println("Done, program result: {}",
                driverCoroutine.getResult());
 }
+// Listing 8.6: Task<T> with asymmetric continuation resuming
