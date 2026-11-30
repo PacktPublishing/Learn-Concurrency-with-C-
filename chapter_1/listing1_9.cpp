@@ -51,7 +51,7 @@ class App {
   auto heavyComputation(std::stop_token token, int modulo)
       -> void {
     std::println("Simulating computation in background");
-    auto sum = 0u;
+    auto sum = 0ull;
     for (auto i = 0u; i < 1'000'000'000u; ++i) {
       sum += i % modulo;
       if (token.stop_requested()) {
@@ -79,13 +79,6 @@ class App {
   auto cancelBackgroundOperations() noexcept -> void {
     for (auto& thread : backgroundThreads_) {
       thread.request_stop();
-    }
-  }
-
-  auto printSpecialCharacters() {
-    std::println("Special characters:");
-    for (const auto& [ch, action] : specialChars_) {
-      std::println(" > {} to {}", ch, action);
     }
   }
 

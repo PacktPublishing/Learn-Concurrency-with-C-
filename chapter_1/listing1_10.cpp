@@ -44,7 +44,7 @@ class App {
   auto heavyComputation(std::stop_token token, int modulo)
       -> void {
     std::println("Simulating computation in background");
-    auto sum = 0u;
+    auto sum = 0ull;
     for (auto i = 0u; i < 1'000'000'000u; ++i) {
       sum += i % modulo;
       if (token.stop_requested()) {
@@ -65,8 +65,8 @@ class App {
   auto talkWithUser() -> void {
     std::println("Enter character to process (or 'q' to quit):");
     char input;
-    while (not stopSource_.stop_requested()) {
-      std::cin >> input;
+    while (not stopSource_.stop_requested() and
+           std::cin >> input) {
       if (input == 'q') {
         cancelAllOperations();
         break;
@@ -82,17 +82,10 @@ class App {
     stopSource_.request_stop();
   }
 
-  auto printSpecialCharacters() {
-    std::println("Special characters:");
-    for (const auto& [ch, action] : specialChars_) {
-      std::println(" > {} to {}", ch, action);
-    }
-  }
-
   unsigned maxBackgroundThreads_;
-  std::vector<std::jthread> backgroundThreads_;
   std::stop_source stopSource_;
   SpecialCharacters specialChars_;
+  std::vector<std::jthread> backgroundThreads_;
 };
 
 int main() {

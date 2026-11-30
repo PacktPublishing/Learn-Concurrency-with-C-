@@ -50,7 +50,7 @@ class App {
 
   auto heavyComputation(int modulo) -> void {
     std::println("Simulating computation in background");
-    auto sum = 0u;
+    auto sum = 0ull;
     for (auto i = 0u; i < 1'000'000'000u; ++i) {
       sum += i % modulo;
       if (cancelFlag_.test()) {
@@ -63,8 +63,7 @@ class App {
   auto talkWithUser() -> void {
     std::println("Enter character to process (or 'q' to quit):");
     char input;
-    while (not cancelFlag_.test()) {
-      std::cin >> input;
+    while (not cancelFlag_.test() and std::cin >> input) {
       if (input == 'q') {
         cancelFlag_.test_and_set();
         break;
@@ -89,13 +88,6 @@ class App {
       std::println("All background threads have finished.");
     } catch (const std::exception& e) {
       std::println("Error joining threads: {}", e.what());
-    }
-  }
-
-  auto printSpecialCharacters() {
-    std::println("Special characters:");
-    for (const auto& [ch, action] : specialChars_) {
-      std::println(" > {} to {}", ch, action);
     }
   }
 

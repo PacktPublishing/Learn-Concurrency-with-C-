@@ -1,8 +1,8 @@
 #include <iostream>
 #include <print>
 #include <thread>
-#include <vector>
 #include <unordered_map>
+#include <vector>
 
 auto getMaxNrOfBackgroundThreads() {
   const auto maxThreads = std::thread::hardware_concurrency();
@@ -11,7 +11,7 @@ auto getMaxNrOfBackgroundThreads() {
 
 auto heavyComputation(int modulo) {
   std::println("Simulating computation in background");
-  auto sum = 0u;
+  auto sum = 0ull;
   for (auto i = 0u; i < 1'000'000'000u; ++i) {
     sum += i % modulo;
   }
@@ -45,13 +45,14 @@ auto talkWithUser() {
 }
 
 auto launchApp() {
-  const auto maxBackgroundThreads = getMaxNrOfBackgroundThreads();
+  const auto maxBackgroundThreads =
+      getMaxNrOfBackgroundThreads();
   std::println("Using {} threads for background computation",
                maxBackgroundThreads);
 
   auto backgroundThreads = std::vector<std::jthread>{};
   backgroundThreads.reserve(maxBackgroundThreads);
-  for (int i = 0; i < maxBackgroundThreads; i++) {
+  for (auto i = 0u; i < maxBackgroundThreads; i++) {
     backgroundThreads.emplace_back(heavyComputation, i + 2);
   }
 

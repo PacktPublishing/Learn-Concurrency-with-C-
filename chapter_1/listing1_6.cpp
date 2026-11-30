@@ -5,7 +5,7 @@
 
 auto heavyComputation() {
   std::println("Simulating computation in background");
-  auto sum = 0u;
+  auto sum = 0ull;
   for (auto i = 0u; i < 1'000'000'000u; ++i) {
     sum += i % 2;
   }
