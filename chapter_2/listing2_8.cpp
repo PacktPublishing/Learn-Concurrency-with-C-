@@ -5,10 +5,10 @@
 
 using std::chrono_literals::operator""s;
 
-auto continuousProcessing() {
+auto continuousProcessing(int step) {
   std::println("Processing...");
-  std::this_thread::sleep_for(5s);
-  throw std::runtime_error("Processing error");
+  std::this_thread::sleep_for(1s);
+  if (step == 1) throw std::runtime_error("Processing error");
 }
 
 auto cleanup() {
@@ -18,17 +18,17 @@ auto cleanup() {
 
 auto heavyComputation(std::stop_token stopToken,
                       std::promise<int> p) {
-  while (not stopToken.stop_requested()) {
-    try {
-      continuousProcessing();
-      p.set_value_at_thread_exit(21);
-    } catch (const std::exception& e) {
-      std::println("Caught exception: {}", e.what());
-      p.set_exception_at_thread_exit(std::current_exception());
+  try {
+    auto step = 0;
+    while (not stopToken.stop_requested()) {
+      continuousProcessing(step++);
     }
-    cleanup();
-    return;
+    p.set_value_at_thread_exit(21);
+  } catch (const std::exception& e) {
+    std::println("Caught exception: {}", e.what());
+    p.set_exception_at_thread_exit(std::current_exception());
   }
+  cleanup();
 }
 
 int main() {

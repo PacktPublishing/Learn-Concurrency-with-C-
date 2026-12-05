@@ -30,7 +30,8 @@ auto doWork(int maxThreads) {
 }
 
 int main() {
-  doWork(std::thread::hardware_concurrency());
+  const auto threadCount = std::thread::hardware_concurrency();
+  doWork(threadCount > 0 ? threadCount : 1);
   return 0;
 }
 // Listing 2.4: Passing future/promise values with async

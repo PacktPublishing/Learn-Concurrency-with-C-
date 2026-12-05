@@ -6,7 +6,7 @@ auto heavyComputation(std::promise<int> promise) {
   try {
     std::println("Simulating computation in background");
     throw std::runtime_error("Computation error");
-  } catch (const std::runtime_error& e) {
+  } catch (...) {
     promise.set_exception(std::current_exception());
   }
 }

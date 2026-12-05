@@ -92,4 +92,4 @@ int main() {
   auto app = App{maxThreads};
   app.launch();
 }
-// Listing 1.9: Using jthread for background cancelation
+// Listing 1.9: Using jthread for background cancellation
